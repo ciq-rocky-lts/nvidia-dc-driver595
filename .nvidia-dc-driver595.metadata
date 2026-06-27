@@ -1,0 +1,12 @@
+88e000d1171cab9d8a460c65de5ba27e7b88f2d84053ac96abd4388c1362df69 SOURCES/fabricmanager-linux-sbsa-595.71.05-archive.tar.xz
+47701e31f7e4218434a7d9e383ca612952126190ea314e786fb6ee3d36cd017e SOURCES/fabricmanager-linux-x86_64-595.71.05-archive.tar.xz
+657d808a00a80c44eac40cab77a1608f3592374cef12e324e19bc6e427a800ec SOURCES/imex-linux-sbsa-595.71.05-archive.tar.xz
+9f906987ea07f6aad0c9ff356ac69006d97a03da957d9037dc3c9208ea4a2b23 SOURCES/libnvsdm-linux-x86_64-595.71.05-archive.tar.xz
+c73110706bf1e20bdba9414971e27e423f95b53939c773547856ffbe00f0c784 SOURCES/nvidia-kmod-common-595.71.05.tar.xz
+77161c455089f928d9ac066745dedab88ac5b3139db715e84d52b9c1851fc163 SOURCES/nvidia-persistenced-595.71.05.tar.gz
+d30f9614ee4ffd9326fe357b2590442a776076fe215ff327c7713236b7bda524 SOURCES/imex-linux-x86_64-595.71.05-archive.tar.xz
+d589476472bfa20ec55cbfee5d34df70f6dbfc968b31b9b5795c6d8fa5cbcba9 SOURCES/libnvidia_nscq-linux-sbsa-595.71.05-archive.tar.xz
+8312de8397d7a376d8200248002fab927ee348f523051f1d11335efd6a7e1f6c SOURCES/libnvidia_nscq-linux-x86_64-595.71.05-archive.tar.xz
+110e63faddcf90e5ff8aa43f375a96b3ae6839586853323ce182c0ab79415463 SOURCES/nvidia-driver-595.71.05-aarch64.tar.xz
+094827fac326ba4adac57617afc6ddeb9ab21fe27543cc88fc43c0768ef3437d SOURCES/nvidia-driver-595.71.05-i386.tar.xz
+9e15f7494e8987e484aec559344d373a6ad2a28fc5e48f866da64dc1c6086aa7 SOURCES/nvidia-driver-595.71.05-x86_64.tar.xz
