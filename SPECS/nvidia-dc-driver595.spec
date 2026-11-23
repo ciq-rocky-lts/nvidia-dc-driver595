@@ -7,7 +7,7 @@
 
 # This should be set to 1 for whichever major version is considered the latest release and 0 for all other builds.  If set to 1,
 # a -latest package will be built that contains exactly the same files and scripts that are in the base package
-%define is_latest_release 1
+%define is_latest_release 0
 
 # Used for major-version meta package.
 %define major_version 595
@@ -15,7 +15,7 @@
 # nvidia-persistenced version (seems to be kept in sync with desktop driver, but doesn't change frequently, so this shouldn't be an issue)
 # The rpm will have the driver version rather than the upstream version.  I'm not super happy about it, but the alternatives are to either push
 # persistenced into a separate package or run the risk of duplicate NEVRAs being generated.
-%define persistenced_version %{major_version}.71.05
+%define persistenced_version %{major_version}.112.07
 
 # Package name without major version namespace
 %define name_no_version nvidia-dc-driver
@@ -31,8 +31,8 @@
 %global _systemd_util_dir %{_prefix}/lib/systemd
 
 Name:           %{name_no_version}%{major_version}
-Version:        %{major_version}.71.05
-Release:        1%{?dist}
+Version:        %{major_version}.112.07
+Release:        2%{?dist}
 Summary:        NVIDIA's proprietary display driver for NVIDIA Datacenter graphic cards (major version %{major_version})
 License:        NVIDIA License
 URL:            http://www.nvidia.com/object/unix.html
@@ -644,6 +644,7 @@ export CFLAGS="%{optflags} -I%{_includedir}/tirpc"
 install -p -m 0644 -D 10_nvidia.json %{buildroot}%{_datadir}/glvnd/egl_vendor.d/10_nvidia.json
 
 # EGL external platform
+install -p -m 0644 -D 09_nvidia_wayland2.json %{buildroot}%{_datadir}/egl/egl_external_platform.d/09_nvidia_wayland2.json
 install -p -m 0644 -D 20_nvidia_xcb.json %{buildroot}%{_datadir}/egl/egl_external_platform.d/20_nvidia_xcb.json
 install -p -m 0644 -D 20_nvidia_xlib.json %{buildroot}%{_datadir}/egl/egl_external_platform.d/20_nvidia_xlib.json
 
@@ -717,6 +718,9 @@ install -p -m 0644 -D %{SOURCE34} %{buildroot}%{_systemd_util_dir}/system-preset
 install -p -m 0644 -D %{SOURCE30} %{buildroot}%{_systemd_util_dir}/system-preset/70-nvidia.preset
 mkdir -p %{buildroot}%{_unitdir}/
 install -p -m 0644 systemd/system/*.service %{buildroot}%{_unitdir}/
+for dropin in systemd/system/*.service.d/nvidia-suspend-nofreeze.conf; do
+    install -p -m 0644 -D "$dropin" "%{buildroot}%{_unitdir}/${dropin#systemd/system/}"
+done
 install -p -m 0755 systemd/nvidia-sleep.sh %{buildroot}%{_bindir}/
 install -p -m 0755 -D systemd/system-sleep/nvidia %{buildroot}%{_systemd_util_dir}/system-sleep/nvidia
 install -p -m 0644 -D nvidia-dbus.conf %{buildroot}%{_datadir}/dbus-1/system.d/nvidia-dbus.conf
@@ -741,7 +745,7 @@ install -p -m 0644 -D sandboxutils-filelist.json %{buildroot}%{_datadir}/nvidia/
 %ifarch x86_64
 # Install firmware
 mkdir -p %{buildroot}/usr/lib/firmware/nvidia/%{version}
-install -p -m 0444 ../nvidia-kmod-common-%{version}/firmware/gsp_{ga,tu}10x.bin %{buildroot}/usr/lib/firmware/nvidia/%{version}/
+install -p -m 0444 ../nvidia-kmod-common-%{version}/firmware/*.bin %{buildroot}/usr/lib/firmware/nvidia/%{version}/
 %endif
 
 cd ../nvidia-persistenced-%{persistenced_version}
@@ -810,26 +814,74 @@ appstream-util validate --nonet %{buildroot}%{_metainfodir}/com.nvidia.driver.me
 
 
 %ifarch x86_64 aarch64
+# When a package of another name replaces this one,
+# the old package's %%preun disables its units after the new one's %%post.
+%define save_enabled() %{expand:
+if systemctl is-enabled --quiet %1 2>/dev/null; then
+    mkdir -p %{_localstatedir}/lib/rpm-state/nvidia-dc
+    touch %{_localstatedir}/lib/rpm-state/nvidia-dc/%1
+elif [ -e %{_localstatedir}/lib/rpm-state/nvidia-dc/%1 ]; then
+    # Left by an interrupted transaction; the admin has since disabled the unit
+    rm -f %{_localstatedir}/lib/rpm-state/nvidia-dc/%1
+fi
+:
+}
+%define restore_enabled() %{expand:
+if [ -e %{_localstatedir}/lib/rpm-state/nvidia-dc/%1 ]; then
+    systemctl --no-reload enable %1 >/dev/null 2>&1 || :
+    rm -f %{_localstatedir}/lib/rpm-state/nvidia-dc/%1
+fi
+:
+}
+
 %define global_scriptlets() %{expand:\
-# Normally, these run at %%post, but we run them at %%posttrans to handle the situation
-# where a user replaces the package using `dnf install nvidia-driver<major> --allowerasing`.
-# Previously, the %%post for the new package would run before the %%preun for the removed
-# package, leaving the systemd units disabled.
-%posttrans -n %{name_no_version}%1
+%pre -n %{name_no_version}%1
+%save_enabled nvidia-hibernate.service
+%save_enabled nvidia-powerd.service
+%save_enabled nvidia-resume.service
+%save_enabled nvidia-suspend.service
+%save_enabled nvidia-suspend-then-hibernate.service
+
+%post -n %{name_no_version}%1
 %systemd_post nvidia-hibernate.service
 %systemd_post nvidia-powerd.service
 %systemd_post nvidia-resume.service
 %systemd_post nvidia-suspend.service
 %systemd_post nvidia-suspend-then-hibernate.service
 
-%posttrans -n nvidia-dc-persistenced%1
+%posttrans -n %{name_no_version}%1
+%restore_enabled nvidia-hibernate.service
+%restore_enabled nvidia-powerd.service
+%restore_enabled nvidia-resume.service
+%restore_enabled nvidia-suspend.service
+%restore_enabled nvidia-suspend-then-hibernate.service
+
+%pre -n nvidia-dc-persistenced%1
+%save_enabled nvidia-persistenced.service
+
+%post -n nvidia-dc-persistenced%1
 %systemd_post nvidia-persistenced.service
 
-%posttrans -n nvidia-dc-fabric-manager%1
+%posttrans -n nvidia-dc-persistenced%1
+%restore_enabled nvidia-persistenced.service
+
+%pre -n nvidia-dc-fabric-manager%1
+%save_enabled nvidia-fabricmanager.service
+
+%post -n nvidia-dc-fabric-manager%1
 %systemd_post nvidia-fabricmanager.service
 
-%posttrans -n nvidia-dc-imex%1
+%posttrans -n nvidia-dc-fabric-manager%1
+%restore_enabled nvidia-fabricmanager.service
+
+%pre -n nvidia-dc-imex%1
+%save_enabled nvidia-imex.service
+
+%post -n nvidia-dc-imex%1
 %systemd_post nvidia-imex.service
+
+%posttrans -n nvidia-dc-imex%1
+%restore_enabled nvidia-imex.service
 
 %preun -n %{name_no_version}%1
 %systemd_preun nvidia-hibernate.service
@@ -898,6 +950,14 @@ appstream-util validate --nonet %{buildroot}%{_metainfodir}/com.nvidia.driver.me
 %{_unitdir}/nvidia-resume.service
 %{_unitdir}/nvidia-suspend.service
 %{_unitdir}/nvidia-suspend-then-hibernate.service
+%dir %{_unitdir}/systemd-hibernate.service.d
+%{_unitdir}/systemd-hibernate.service.d/nvidia-suspend-nofreeze.conf
+%dir %{_unitdir}/systemd-hybrid-sleep.service.d
+%{_unitdir}/systemd-hybrid-sleep.service.d/nvidia-suspend-nofreeze.conf
+%dir %{_unitdir}/systemd-suspend.service.d
+%{_unitdir}/systemd-suspend.service.d/nvidia-suspend-nofreeze.conf
+%dir %{_unitdir}/systemd-suspend-then-hibernate.service.d
+%{_unitdir}/systemd-suspend-then-hibernate.service.d/nvidia-suspend-nofreeze.conf
 }
 
 
@@ -926,7 +986,9 @@ appstream-util validate --nonet %{buildroot}%{_metainfodir}/com.nvidia.driver.me
 
 %define files_firmware() %{expand:\
 %license LICENSE
-%{_prefix}/lib/firmware/nvidia/%{version}
+%dir %{_prefix}/lib/firmware/nvidia/%{version}
+%{_prefix}/lib/firmware/nvidia/%{version}/gsp_ga10x.bin
+%{_prefix}/lib/firmware/nvidia/%{version}/gsp_tu10x.bin
 }
 
 
@@ -941,6 +1003,7 @@ appstream-util validate --nonet %{buildroot}%{_metainfodir}/com.nvidia.driver.me
 
 
 %define files_gpu_libs() %{expand:\
+%{_datadir}/egl/egl_external_platform.d/09_nvidia_wayland2.json
 %{_datadir}/egl/egl_external_platform.d/20_nvidia_xcb.json
 %{_datadir}/egl/egl_external_platform.d/20_nvidia_xlib.json
 %{_datadir}/glvnd/egl_vendor.d/10_nvidia.json
@@ -1197,6 +1260,19 @@ appstream-util validate --nonet %{buildroot}%{_metainfodir}/com.nvidia.driver.me
 
 
 %changelog
+* Fri Nov 20 2026 Andrew Jorgensen <ajorgens@ciq.com> - 595.112.07-2
+- Updates leave each service enabled or disabled as the admin set it
+
+* Mon Nov 02 2026 Andrew Jorgensen <ajorgens@ciq.com> - 595.112.07-1
+- Update to 595.112.07
+
+* Tue Sep 15 2026 Andrew Jorgensen <ajorgens@ciq.com> - 595.91.07-1
+- Update to 595.91.07
+- EGL now finds libnvidia-egl-wayland2; its platform config was missing
+- A new upstream firmware blob now fails the build instead of shipping unnoticed
+- Suspend no longer deadlocks against a frozen Xorg; the drop-ins that
+  configure it were not packaged
+
 * Wed May 13 2026 David Gomez <dgomez@ciq.com> - 595.71.05-1
 - Update to 595.71.05
 
